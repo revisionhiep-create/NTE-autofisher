@@ -1,0 +1,7 @@
+mss>=10.0.0
+numpy>=2.0.0
+opencv-python>=4.10.0
+pillow>=10.0.0
+pynput>=1.7.6
+rapidocr-onnxruntime>=1.4.0
+pytest>=8.0.0

@@ -1,0 +1,22 @@
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Rust build outputs & local release binary (published via GitHub Releases)
+nte-fisher-rs/target/
+NTE Auto-Fisher.exe
+NTE-Auto-Fisher.exe
+
+# Runtime logs & local user configs
+fisher.log
+fisher_rs.log
+fisher_config.json
+fisher_rs_config.json
+
+# Local third-party installers & IDE files
+installers/
+.idea/
+*.iml
+.vscode/

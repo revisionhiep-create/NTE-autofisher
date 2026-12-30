@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  rust-ci:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: nte-fisher-rs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up MSVC / Windows SDK environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Run Rust tests
+        run: cargo test
+
+      - name: Build release binary
+        run: cargo build --release
