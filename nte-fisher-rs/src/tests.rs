@@ -760,3 +760,19 @@ fn test_auto_sell_never_presses_escape_when_menu_fails_to_open() {
     assert!(!inp_peek.taps.contains(&VK_ESCAPE), "Peek must NEVER press Esc when menu failed to open!");
     assert!(inp_peek.clicks.is_empty());
 }
+
+#[test]
+fn test_can_start_worker_guard() {
+    assert!(crate::gui::can_start_worker(false, false));
+    assert!(!crate::gui::can_start_worker(true, false));
+    assert!(!crate::gui::can_start_worker(false, true));
+    assert!(!crate::gui::can_start_worker(true, true));
+}
+
+#[test]
+fn test_default_log_path_matches_config_dir() {
+    let cfg = crate::settings::default_config_path();
+    let log = crate::settings::default_log_path();
+    assert_eq!(log.file_name().and_then(|n| n.to_str()), Some("fisher_rs.log"));
+    assert_eq!(log.parent(), cfg.parent());
+}

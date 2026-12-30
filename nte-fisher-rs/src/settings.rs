@@ -244,6 +244,13 @@ pub fn default_config_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("fisher_rs_config.json"))
 }
 
+pub fn default_log_path() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join("fisher_rs.log")))
+        .unwrap_or_else(|| PathBuf::from("fisher_rs.log"))
+}
+
 pub fn load_fisher_config(path: &Path) -> FisherConfig {
     let Ok(text) = fs::read_to_string(path) else {
         return FisherConfig::default();

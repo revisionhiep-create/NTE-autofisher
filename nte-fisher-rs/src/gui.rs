@@ -10,8 +10,8 @@ use crate::engine::{
 use crate::hotkey::GlobalF6Hotkey;
 use crate::input::{BackgroundInputController, InputDriver, VK_F};
 use crate::settings::{
-    default_config_path, load_fisher_config, load_yuiki_settings_or_defaults, save_fisher_config,
-    FisherConfig, YuikiSettings,
+    default_config_path, default_log_path, load_fisher_config, load_yuiki_settings_or_defaults,
+    save_fisher_config, FisherConfig, YuikiSettings,
 };
 use crate::vision::{compute_auto_layout, load_embedded_catch_template, GrayPlane};
 use eframe::egui;
@@ -29,8 +29,38 @@ const MAX_LOG_LINES: usize = 400;
 enum UiMsg {
     Log(String),
     Snapshot(EngineSnapshot),
+    WorkerExited,
     ToggleHotkey,
     SellDone,
+}
+
+pub(crate) fn can_start_worker(has_stop_flag: bool, selling_manual: bool) -> bool {
+    !has_stop_flag && !selling_manual
+}
+
+struct NotifyOnDrop {
+    tx: mpsc::Sender<UiMsg>,
+    ctx: egui::Context,
+    msg: Option<UiMsg>,
+}
+
+impl NotifyOnDrop {
+    fn new(tx: mpsc::Sender<UiMsg>, ctx: egui::Context, msg: UiMsg) -> Self {
+        Self {
+            tx,
+            ctx,
+            msg: Some(msg),
+        }
+    }
+}
+
+impl Drop for NotifyOnDrop {
+    fn drop(&mut self) {
+        if let Some(msg) = self.msg.take() {
+            let _ = self.tx.send(msg);
+            self.ctx.request_repaint();
+        }
+    }
 }
 
 fn timestamp_hms() -> String {
@@ -45,6 +75,7 @@ fn timestamp_hms() -> String {
 pub struct AutoFisherApp {
     config: FisherConfig,
     config_path: PathBuf,
+    log_path: PathBuf,
     settings: YuikiSettings,
     catch_template: Option<Arc<GrayPlane>>,
     windows: Vec<WindowInfo>,
@@ -54,6 +85,7 @@ pub struct AutoFisherApp {
     admin_ok: bool,
     show_advanced: bool,
     selling_manual: bool,
+    applied_always_on_top: Option<bool>,
     stop_flag: Option<Arc<AtomicBool>>,
     rx: mpsc::Receiver<UiMsg>,
     tx: mpsc::Sender<UiMsg>,
@@ -63,6 +95,7 @@ pub struct AutoFisherApp {
 impl AutoFisherApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let config_path = default_config_path();
+        let log_path = default_log_path();
         let config = load_fisher_config(&config_path);
         let (settings, loaded_file) = load_yuiki_settings_or_defaults();
         let catch_template = load_embedded_catch_template().map(Arc::new);
@@ -84,6 +117,7 @@ impl AutoFisherApp {
         let mut app = Self {
             config,
             config_path,
+            log_path,
             settings,
             catch_template,
             windows: Vec::new(),
@@ -93,6 +127,7 @@ impl AutoFisherApp {
             admin_ok,
             show_advanced: false,
             selling_manual: false,
+            applied_always_on_top: None,
             stop_flag: None,
             rx,
             tx,
@@ -117,7 +152,7 @@ impl AutoFisherApp {
         if let Ok(mut f) = OpenOptions::new()
             .create(true)
             .append(true)
-            .open("fisher_rs.log")
+            .open(&self.log_path)
         {
             let _ = writeln!(f, "{line}");
         }
@@ -145,7 +180,7 @@ impl AutoFisherApp {
     }
 
     fn is_running(&self) -> bool {
-        self.stop_flag.is_some() && self.snapshot.state != "STOPPED"
+        self.stop_flag.is_some()
     }
 
     fn save_cfg(&mut self) {
@@ -155,11 +190,13 @@ impl AutoFisherApp {
 
     fn toggle_bot(&mut self, ctx: &egui::Context) {
         if let Some(ref flag) = self.stop_flag {
-            if self.snapshot.state != "STOPPED" {
-                flag.store(true, Ordering::Relaxed);
-                self.push_log("Stopping auto-fisher...");
-                return;
-            }
+            flag.store(true, Ordering::Relaxed);
+            self.push_log("Stopping auto-fisher...");
+            return;
+        }
+        if !can_start_worker(self.stop_flag.is_some(), self.selling_manual) {
+            self.push_log("Wait for Sell Now to finish before starting.");
+            return;
         }
         self.save_cfg();
         self.rescan_windows();
@@ -170,6 +207,7 @@ impl AutoFisherApp {
 
         let flag = Arc::new(AtomicBool::new(false));
         self.stop_flag = Some(flag.clone());
+        self.snapshot.state = "STARTING".into();
         let tx = self.tx.clone();
         let ctx_bg = ctx.clone();
         let settings = self.settings.clone();
@@ -177,6 +215,7 @@ impl AutoFisherApp {
         let tpl = self.catch_template.clone();
 
         thread::spawn(move || {
+            let _done_guard = NotifyOnDrop::new(tx.clone(), ctx_bg.clone(), UiMsg::WorkerExited);
             let mut capturer = FastWindowCapturer::new();
             let mut input =
                 BackgroundInputController::new(win.hwnd, config.wake_window, config.cursor_assist_click);
@@ -233,6 +272,7 @@ impl AutoFisherApp {
         let tpl = self.catch_template.clone();
 
         thread::spawn(move || {
+            let _done_guard = NotifyOnDrop::new(tx.clone(), ctx_bg.clone(), UiMsg::SellDone);
             let mut capturer = FastWindowCapturer::new();
             let mut input =
                 BackgroundInputController::new(win.hwnd, cfg.wake_window, cfg.cursor_assist_click);
@@ -260,8 +300,6 @@ impl AutoFisherApp {
                 "Sell Now done: sold ~{} ({}) | City Stamina: {st_text}",
                 res.fish_sold, res.reason
             ));
-            let _ = tx.send(UiMsg::SellDone);
-            ctx_bg.request_repaint();
         });
     }
 }
@@ -278,6 +316,12 @@ impl eframe::App for AutoFisherApp {
                     }
                     self.snapshot = snap;
                 }
+                UiMsg::WorkerExited => {
+                    self.stop_flag = None;
+                    if self.snapshot.state != "STOPPED" {
+                        self.snapshot.state = "STOPPED".into();
+                    }
+                }
                 UiMsg::ToggleHotkey => toggle_requested = true,
                 UiMsg::SellDone => self.selling_manual = false,
             }
@@ -286,11 +330,14 @@ impl eframe::App for AutoFisherApp {
             self.toggle_bot(ctx);
         }
 
-        ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if self.config.always_on_top {
-            egui::WindowLevel::AlwaysOnTop
-        } else {
-            egui::WindowLevel::Normal
-        }));
+        if self.applied_always_on_top != Some(self.config.always_on_top) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if self.config.always_on_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            }));
+            self.applied_always_on_top = Some(self.config.always_on_top);
+        }
 
         let panel_bg = egui::Color32::from_rgb(31, 36, 48);
         egui::CentralPanel::default().show(ctx, |ui| {
