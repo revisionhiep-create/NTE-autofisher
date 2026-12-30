@@ -19,6 +19,10 @@ For internal design, state machine flow, and hard-won NTE/UE5 quirks, see [ARCHI
 
 ## Quick Start
 
+> **Recommended Display Settings**
+> - Use **Windowed mode** at a standard **16:9** resolution (such as `1280×720` or `1920×1080`).
+> - Avoid **ultrawide** aspect ratios and **exclusive fullscreen** for the most reliable background capture, catch detection, and auto-sell button clicks.
+
 1. Stand at a fishing spot in NTE and enter the fishing pose (after clicking **Start Fishing**).
    - Keep the game window **un-minimized** (it can be fully covered behind Chrome, Discord, etc.).
 2. Launch **`NTE-Auto-Fisher.exe`** (or local `NTE Auto-Fisher.exe`).
